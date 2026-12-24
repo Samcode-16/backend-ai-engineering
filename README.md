@@ -51,6 +51,10 @@ content-type: application/json
 
 ![curl POST /tasks 201 Created](assets/curl-post-tasks-201.png)
 
+## Mortality Experiment
+
+After creating two new tasks (`id: 4` and `id: 5`), restarting the server and calling `GET /tasks` returned only the original 3 seeded tasks, the newly created tasks disappeared. This happens because `tasks` is stored in a plain Python list in RAM, which is wiped when the server process stops and re-initialized from scratch on startup instead of being persisted to a database or disk.
+
 ## Swagger UI Screenshots
 
 ### API Overview & `GET /tasks`

@@ -74,3 +74,19 @@ async def delete_task(task_id: int):
             del tasks[i]
             return Response(status_code=204)
     return JSONResponse(status_code=404, content={"error": "Task not found"})
+
+
+def default_tasks() -> list[dict]:                                                   
+    return [                                                                         
+        {"id": 1, "title": "Learn FASTAPI", "done": False},                          
+        {"id": 2, "title": "Build CRUD API", "done": False},                         
+        {"id": 3, "title": "Learn Git", "done": True},                               
+    ]                                                                                
+                                                                                         
+tasks = default_tasks()
+
+@app.post("/reset", status_code=204)
+async def reset_tasks():
+    tasks[:] = default_tasks()
+    return Response(status_code=204)
+    
