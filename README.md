@@ -77,3 +77,75 @@ After creating two new tasks (`id: 4` and `id: 5`), restarting the server and ca
 ### `GET /tasks/{task_id}` — Deleted Task Returns `404 Not Found`
 ![Swagger GET /tasks/2 request](assets/swagger-get-task-request.png)
 ![Swagger GET /tasks/2 404 response](assets/swagger-get-task-response-404.png)
+
+## AI vs Me
+
+The `CRUD_AI_assignment` folder contains the AI version, and this folder
+(`CRUD_assignment`) contains my implementation. Both provide an in-memory
+FastAPI task API, but they make different design choices:
+
+| Area | AI version (`CRUD_AI_assignment`) | My version (`CRUD_assignment`) |
+|---|---|---|
+| Initial task data | Starts with an empty task list. | Starts with three sample tasks. |
+| API information | Provides `/health`; no root metadata or reset route. | Provides `/` with API metadata, `/health`, and `/reset` to restore the sample tasks. |
+| Updating a task | Uses `PUT` to replace both required fields and `PATCH` for partial updates. | Uses `PUT` for partial updates; there is no separate `PATCH` route. |
+| Input and ID validation | Trims titles, rejects blank titles, and requires positive task IDs. Validation failures generally return `422`; an empty `PATCH` returns `400`. | Trims and rejects blank titles on create/update. Missing or blank create/update data returns `400`; invalid integer path values are handled by FastAPI, while non-positive IDs do not match a task and return `404`. |
+| Error response shape | Uses FastAPI-style `{"detail": ...}` errors. | Uses `{"error": ...}` for application-level not-found and bad-request errors. |
+| Automated tests | Includes a pytest suite covering endpoints, validation, and status codes. | The assignment folder has no corresponding test suite; the README documents the manual Swagger and `curl` checks. |
+| Implementation style | Route handlers are functions, with class-based Pydantic models for request and response schemas. | Route handlers are functions; the request schemas are also defined with Pydantic model classes. |
+
+### What I built and demonstrated
+
+- Implemented the API in a single `main.py`, including seeded sample tasks and a
+  reset endpoint.
+- Chose partial-update behavior for `PUT` rather than splitting full replacement
+  and partial update across `PUT` and `PATCH`.
+- Tested the API interactively in Swagger UI and documented request/response
+  screenshots, a Windows PowerShell `curl.exe` example, and what happens to
+  in-memory tasks after restarting the server.
+
+These are differences in implementation and API behavior, not a claim that one
+version is universally better. The AI version includes a separate `PATCH`
+endpoint and automated tests; my version demonstrates seeded data, reset
+behavior, and manual API testing.
+
+## Assignment Reflection
+
+### My prompt to the AI
+
+> You are a beginner at backend engineering, create a basic to do list CRUD API using FAST API and uv using python. I want you to create operations like get, get health, update, put, post, delete and get particular task. I need validation for each code status for endpoints. You will use in memory storage and swagger ui for testing from ui. The task must consist of a title and done keywords(true or false for sone). It should allow editing the task title as well as done with validation like one of them should be filled atleast to update, and if both empty it should send error message.
+
+### What the AI did better
+
+The AI version is more structured: it separates create, full-replacement, and
+partial-update schemas, documents the endpoints and status codes, and includes
+automated tests for successful requests and validation errors. I understand how
+its implementation works: FastAPI calls the route functions, Pydantic model
+classes validate request data, and an in-memory dictionary stores tasks. The
+route handlers themselves are function-based in both versions; the AI version
+uses more schema classes rather than class-based route handlers.
+
+### What the AI got wrong or interpreted differently
+
+- The prompt asks for an update where at least one of `title` or `done` is
+  provided. The AI implements that behavior with `PATCH`, but makes `PUT`
+  require both fields. My version puts the partial-update behavior on `PUT`
+  instead. The prompt did not specify which HTTP method should perform partial
+  updates, so this is an interpretation rather than a clear omission.
+- The AI returns `422` for a missing or blank title on task creation, while my
+  version returns `400`. The prompt asked for status-code validation but did not
+  prescribe the exact code for this error.
+- The AI starts with an empty task list. My version seeds three example tasks.
+  The prompt did not say whether tasks should be seeded.
+
+### What my prompt left unspecified
+
+My prompt did not define whether task data should start empty or with examples,
+whether `PUT` should replace all fields or allow a partial update, or which
+specific status code and error-response format to use for invalid input. It
+also did not ask for automated tests, a root metadata endpoint, or a reset
+endpoint. The AI chose an empty initial store, strict full-replacement `PUT`
+with partial updates on `PATCH`, FastAPI-style `422` validation errors, and a
+test suite. My implementation instead uses three seeded tasks, partial updates
+with `PUT`, `400` for missing or blank create/update data, and adds `/` and
+`/reset`.
