@@ -1,5 +1,5 @@
 from fastapi import FastAPI
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 app = FastAPI()
 
@@ -29,7 +29,7 @@ async def get_task(task_id: int):
     for task in tasks:
         if task["id"] == task_id:
             return task
-    return { "error": "Task not found"}
+    return JSONResponse(status_code=404, content={"error": "Task not found"})
 
 class TaskCreate(BaseModel):
     title: str | None = None
@@ -47,3 +47,30 @@ async def create_task(task: TaskCreate | None = None):
     }
     tasks.append(new_task)
     return new_task
+
+class TaskUpdate(BaseModel):                                        
+        title: str | None = None                                        
+        done: bool | None = None  
+
+@app.put("/tasks/{task_id}")
+async def update_task(task_id: int, task: TaskUpdate | None = None):
+    for t in tasks:
+        if t["id"] == task_id:
+            if not task or (task.title is None and task.done is None):
+                return JSONResponse(status_code=400, content={"error": "At least one field (title or done) is required for update"})
+            if task.title is not None:
+                if not task.title.strip():
+                    return JSONResponse(status_code=400, content={"error": "Task title cannot be empty"})
+                t["title"] = task.title.strip()
+            if task.done is not None:
+                t["done"] = task.done
+            return t
+    return JSONResponse(status_code=404, content={"error": "Task not found"})
+
+@app.delete("/tasks/{task_id}", status_code=204)
+async def delete_task(task_id: int):
+    for i, t in enumerate(tasks):
+        if t["id"] == task_id:
+            del tasks[i]
+            return Response(status_code=204)
+    return JSONResponse(status_code=404, content={"error": "Task not found"})
