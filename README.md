@@ -1,17 +1,75 @@
 # Task API (CRUD Assignment)
 
-A lightweight REST API built with **FastAPI** for managing a list of tasks with full CRUD operations (`GET`, `POST`, `PUT`, `DELETE`). Tasks are stored in memory (seeded with 3 sample tasks and reset when the server restarts), with input validation and proper HTTP status codes (`200`, `201`, `204`, `400`, `404`).
+A lightweight REST API built with **FastAPI** for managing a list of tasks with full CRUD operations (`GET`, `POST`, `PUT`, `DELETE`). Tasks are persisted in a local **SQLite** database (`tasks.db`) that is automatically created and seeded with 3 sample tasks on startup, with input validation and proper HTTP status codes (`200`, `201`, `204`, `400`, `404`).
 
-## Install & Run
+## Install & Run (How to Start the Project)
 
-Requires [uv](https://docs.astral.sh/uv/) (Python `>=3.13`). One command installs dependencies into `.venv` and starts the dev server:
+Requires [uv](https://docs.astral.sh/uv/) (Python `>=3.13`). SQLite is built into Python's standard library (`sqlite3`), so no separate database server or manual setup is needed.
 
 ```bash
+git clone https://github.com/Samcode-16/backend-ai-engineering.git
+cd backend-ai-engineering
 uv run fastapi dev main.py
 ```
 
+On startup, `initialize_database()` in `main.py` automatically creates `tasks.db` (if it does not exist), creates the `tasks` table, and seeds the 3 sample tasks when the table is empty.
+
 - API base URL: `http://127.0.0.1:8000`
 - Interactive Swagger UI: `http://127.0.0.1:8000/docs`
+
+## Database (SQLite)
+
+### Why SQLite was chosen
+
+- **Zero setup:** Built directly into Python via the standard library `sqlite3` module—no separate database service to install or configure.
+- **Persistence across restarts:** Unlike the original in-memory Python list, tasks are written to disk so they survive server restarts.
+- **Portable & lightweight:** Stores the entire database in a single local file, which fits a small single-service CRUD API well.
+- **Real SQL & constraints:** Supports standard SQL queries (`SELECT`, `INSERT`, `UPDATE`, `DELETE`), primary keys, `NOT NULL`, `DEFAULT`, and `CHECK` constraints (`done IN (0, 1)`).
+
+### Where the database file is stored
+
+The database file is stored at `tasks.db` in the project root directory (next to `main.py`):
+
+```python
+DB_PATH = Path(__file__).resolve().parent / "tasks.db"
+```
+
+Because `*.db`, `*.db-shm`, and `*.db-wal` are listed in `.gitignore`, the database file is not tracked in Git. Anyone who clones the repository gets a fresh `tasks.db` created automatically when starting the API.
+
+### Schema
+
+```sql
+CREATE TABLE IF NOT EXISTS tasks (
+    id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    done INTEGER NOT NULL DEFAULT 0
+        CHECK(done IN (0, 1))
+)
+```
+
+### Database Viewer Screenshot
+
+Opened `tasks.db` in **DB Browser for SQLite** (`v3.13.1`):
+
+![DB Browser for SQLite viewing tasks.db](assets/sqlite-viewer.png)
+
+> **Note:** Save your screenshot from DB Browser for SQLite as `assets/sqlite-viewer.png` so the image above renders on GitHub.
+
+### Example SQL Query Executed
+
+Query run against a freshly initialized `tasks.db`:
+
+```sql
+SELECT id, title, done FROM tasks ORDER BY id;
+```
+
+Output:
+
+| id | title | done |
+| --- | --- | --- |
+| 1 | Learn FASTAPI | 0 |
+| 2 | Build CRUD API | 0 |
+| 3 | Learn Git | 1 |
 
 ## Endpoints
 
@@ -51,9 +109,9 @@ content-type: application/json
 
 ![curl POST /tasks 201 Created](assets/curl-post-tasks-201.png)
 
-## Mortality Experiment
+## Mortality Experiment (Before SQLite)
 
-After creating two new tasks (`id: 4` and `id: 5`), restarting the server and calling `GET /tasks` returned only the original 3 seeded tasks, the newly created tasks disappeared. This happens because `tasks` is stored in a plain Python list in RAM, which is wiped when the server process stops and re-initialized from scratch on startup instead of being persisted to a database or disk.
+Previously, after creating two new tasks (`id: 4` and `id: 5`), restarting the server and calling `GET /tasks` returned only the original 3 seeded tasks—the newly created tasks disappeared. This happened because `tasks` was stored in a plain Python list in RAM, which is wiped when the server process stops and re-initialized from scratch on startup. This motivated migrating the CRUD endpoints to **SQLite** (`tasks.db`).
 
 ## Swagger UI Screenshots
 
