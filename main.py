@@ -6,6 +6,7 @@ from pathlib import Path
 from contextlib import contextmanager
 
 DB_PATH = Path(__file__).resolve().parent / "tasks.db"
+print("DATABASE PATH:", DB_PATH)
 
 app = FastAPI()
 
