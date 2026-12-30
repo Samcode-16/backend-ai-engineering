@@ -28,6 +28,13 @@ def get_db():
     finally:
         conn.close()
 
+def row_to_task(row: sqlite3.Row) -> dict:                                                             
+    return {                                                                                           
+        "id": row["id"],                                                                               
+        "title": row["title"],                                                                         
+        "done": bool(row["done"]),                                                                     
+    }
+
 def initialize_database():
     with get_db() as conn:
 
@@ -70,16 +77,24 @@ async def root():
 async def health():
     return {"status": "ok"}
 
-@app.get("/tasks")
-async def get_tasks():
-    return tasks
+@app.get("/tasks")                                                                                     
+def get_tasks():                                                                                       
+    with get_db() as conn:                                                                             
+        rows = conn.execute(                                                                           
+            "SELECT id, title, done FROM tasks ORDER BY id"                                            
+        ).fetchall()                                                                                   
+    return [row_to_task(row) for row in rows]
 
 @app.get("/tasks/{task_id}")
 async def get_task(task_id: int):
-    for task in tasks:
-        if task["id"] == task_id:
-            return task
-    return JSONResponse(status_code=404, content={"error": "Task not found"})
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT id, title, done FROM tasks WHERE id = ?", 
+            (task_id,),
+        ).fetchone()
+    if row is None:
+        return JSONResponse(status_code=404, content={"error": "Task not found"})
+    return row_to_task(row)
 
 class TaskCreate(BaseModel):
     title: str | None = None
