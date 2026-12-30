@@ -53,23 +53,22 @@ Opened `tasks.db` in **DB Browser for SQLite** (`v3.13.1`):
 
 ![DB Browser for SQLite viewing tasks.db](assets/sqlite-viewer.png)
 
-> **Note:** Save your screenshot from DB Browser for SQLite as `assets/sqlite-viewer.png` so the image above renders on GitHub.
-
 ### Example SQL Query Executed
 
-Query run against a freshly initialized `tasks.db`:
+Query executed in DB Browser for SQLite:
 
 ```sql
-SELECT id, title, done FROM tasks ORDER BY id;
+SELECT * FROM tasks
 ```
 
-Output:
+Output (`4 rows returned in 30ms`):
 
 | id | title | done |
 | --- | --- | --- |
 | 1 | Learn FASTAPI | 0 |
 | 2 | Build CRUD API | 0 |
 | 3 | Learn Git | 1 |
+| 4 | new task after sqlite3 | 0 |
 
 ## Endpoints
 
