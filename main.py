@@ -1,12 +1,62 @@
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
+import sqlite3
+from pathlib import Path
+from contextlib import contextmanager
+
+DB_PATH = Path(__file__).resolve().parent / "tasks.db"
+
 app = FastAPI()
 
 tasks = [ 
     {"id": 1, "title": "Learn FASTAPI", "done": False},
     {"id": 2, "title": "Build CRUD API", "done": False},
     {"id": 3, "title": "Learn Git", "done": True} ]
+
+@contextmanager
+def get_db():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+def initialize_database():
+    with get_db() as conn:
+
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS tasks (
+                id INTEGER PRIMARY KEY,
+                title TEXT NOT NULL,
+                done INTEGER NOT NULL DEFAULT 0
+                    CHECK(done IN (0, 1))
+            )
+        """)
+
+        count = conn.execute(
+            "SELECT COUNT(*) FROM tasks"
+        ).fetchone()[0]
+
+        if count == 0:
+            sample_tasks = [
+                (1, "Learn FASTAPI", 0),
+                (2, "Build CRUD API", 0),
+                (3, "Learn Git", 1)
+            ]
+
+            conn.executemany("""
+                INSERT INTO tasks (id, title, done)
+                VALUES (?, ?, ?)
+            """, sample_tasks)
+
+initialize_database()
 
 @app.get("/")
 async def root():
@@ -89,4 +139,4 @@ tasks = default_tasks()
 async def reset_tasks():
     tasks[:] = default_tasks()
     return Response(status_code=204)
-    
+
