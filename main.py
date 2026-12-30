@@ -104,14 +104,22 @@ async def create_task(task: TaskCreate | None = None):
     if not task or not task.title or not task.title.strip():
         return JSONResponse(status_code=400, content={"error": "Task title is required"})
     
-    next_id = max((t["id"] for t in tasks), default = 0)+ 1
-    new_task = {
-        "id": next_id,
-        "title": task.title.strip(),
-        "done": False
-    }
-    tasks.append(new_task)
-    return new_task
+    with get_db() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO tasks (title, done) VALUES (?, ?)
+            """,
+            (task.title.strip(), 0)
+        )
+        new_task_id = cursor.lastrowid
+
+        row = conn.execute(
+            """
+            SELECT id, title, done FROM tasks WHERE id = ?
+            """,
+            (new_task_id,)
+        ).fetchone()
+    return row_to_task(row)
 
 class TaskUpdate(BaseModel):                                        
         title: str | None = None                                        
