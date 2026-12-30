@@ -127,26 +127,56 @@ class TaskUpdate(BaseModel):
 
 @app.put("/tasks/{task_id}")
 async def update_task(task_id: int, task: TaskUpdate | None = None):
-    for t in tasks:
-        if t["id"] == task_id:
-            if not task or (task.title is None and task.done is None):
-                return JSONResponse(status_code=400, content={"error": "At least one field (title or done) is required for update"})
-            if task.title is not None:
-                if not task.title.strip():
-                    return JSONResponse(status_code=400, content={"error": "Task title cannot be empty"})
-                t["title"] = task.title.strip()
-            if task.done is not None:
-                t["done"] = task.done
-            return t
-    return JSONResponse(status_code=404, content={"error": "Task not found"})
+    with get_db() as conn:
+        row = conn.execute(
+            """
+            SELECT id, title, done FROM tasks WHERE id = ?
+            """,
+            (task_id,)
+        ).fetchone()
+
+        if row is None:
+            return JSONResponse(status_code=404, content={"error": "Task not found"})
+
+        if not task or (task.title is None and task.done is None):
+            return JSONResponse(status_code=400, content={"error": "Atleast one field (title or done) must be provided for update"})
+
+        if task.title is not None and not task.title.strip():
+            return JSONResponse(status_code=400, content={"error": "Task title cannot be empty"})
+
+        new_title = (task.title.strip() if task.title is not None else row["title"])
+        new_done = int(task.done) if task.done is not None else row["done"]
+
+        conn.execute(
+            """
+            UPDATE tasks
+            SET title = ?, done = ?
+            WHERE id = ?
+            """,
+            (new_title, new_done, task_id)
+        )
+
+        updated_row = conn.execute(
+            """
+            SELECT id, title, done FROM tasks WHERE id = ?
+            """,
+            (task_id,)
+        ).fetchone()
+    return row_to_task(updated_row)
 
 @app.delete("/tasks/{task_id}", status_code=204)
 async def delete_task(task_id: int):
-    for i, t in enumerate(tasks):
-        if t["id"] == task_id:
-            del tasks[i]
-            return Response(status_code=204)
-    return JSONResponse(status_code=404, content={"error": "Task not found"})
+    with get_db() as conn:
+        cursor = conn.execute(
+            """
+            DELETE FROM tasks WHERE id = ?
+            """,
+            (task_id,)
+        )
+
+        if cursor.rowcount == 0:
+            return JSONResponse(status_code=404, content={"error": "Task not found"})
+        return Response(status_code=204)
 
 
 def default_tasks() -> list[dict]:                                                   
