@@ -1,74 +1,147 @@
 # Task API (CRUD Assignment)
 
-A lightweight REST API built with **FastAPI** for managing a list of tasks with full CRUD operations (`GET`, `POST`, `PUT`, `DELETE`). Tasks are persisted in a local **SQLite** database (`tasks.db`) that is automatically created and seeded with 3 sample tasks on startup, with input validation and proper HTTP status codes (`200`, `201`, `204`, `400`, `404`).
+A lightweight REST API built with **FastAPI** for managing a list of tasks with full CRUD operations (`GET`, `POST`, `PUT`, `DELETE`). Tasks are persisted in **PostgreSQL** running in **Docker** with a named volume (`postgres_data`), and the schema is automatically created and seeded with 3 sample tasks on startup, with input validation and proper HTTP status codes (`200`, `201`, `204`, `400`, `404`).
+
+## Project Structure
+
+- `main.py` — FastAPI app, request models, and route handlers (unchanged route contracts)
+- `service.py` — business logic and validation (`TaskService`, `TaskNotFoundError`)
+- `repository.py` — PostgreSQL data-access layer (`TaskRepository`)
+- `database.py` — PostgreSQL connection helper (`get_db`), loading `DATABASE_URL` from `.env`
+- `schema.sql` — `tasks` table definition
+- `docker-compose.yml` — PostgreSQL (`postgres:19`) service with persistent named volume `postgres_data`
+- `.env.example` — template environment file (copy to `.env`; `.env` is gitignored)
 
 ## Install & Run (How to Start the Project)
 
-Requires [uv](https://docs.astral.sh/uv/) (Python `>=3.13`). SQLite is built into Python's standard library (`sqlite3`), so no separate database server or manual setup is needed.
+Requires [Docker](https://www.docker.com/) and [uv](https://docs.astral.sh/uv/) (Python `>=3.13`).
 
-```bash
-git clone https://github.com/Samcode-16/backend-ai-engineering.git
-cd backend-ai-engineering
-uv run fastapi dev main.py
-```
+1. Clone the repository and enter the project folder:
 
-On startup, `initialize_database()` in `main.py` automatically creates `tasks.db` (if it does not exist), creates the `tasks` table, and seeds the 3 sample tasks when the table is empty.
+   ```bash
+   git clone https://github.com/Samcode-16/backend-ai-engineering.git
+   cd backend-ai-engineering
+   ```
+
+2. Create `.env` from `.env.example` and set the password to match `docker-compose.yml` (`taskpassword` by default):
+
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+   `.env` is listed in `.gitignore` and is not committed. `.env.example` is committed with a placeholder password (`your_password`).
+
+3. Start PostgreSQL in Docker:
+
+   ```bash
+   docker compose up -d
+   ```
+
+   > **Scope note:** `docker-compose.yml` currently runs only the **PostgreSQL** service (`db`, `task-postgres`) with the named volume `postgres_data`. The FastAPI app runs locally via `uv` (there is no `Dockerfile` / `api` service in `docker-compose.yml` yet).
+
+4. Start the FastAPI server:
+
+   ```bash
+   uv run fastapi dev main.py
+   ```
+
+On startup, `repository.initialize()` in `main.py` executes `schema.sql` to create the `tasks` table (if it does not exist) and seeds the 3 sample tasks when the table is empty.
 
 - API base URL: `http://127.0.0.1:8000`
 - Interactive Swagger UI: `http://127.0.0.1:8000/docs`
 
-## Database (SQLite)
+## Database (PostgreSQL in Docker)
 
-### Why SQLite was chosen
+### Configuration & Environment
 
-- **Zero setup:** Built directly into Python via the standard library `sqlite3` module—no separate database service to install or configure.
-- **Persistence across restarts:** Unlike the original in-memory Python list, tasks are written to disk so they survive server restarts.
-- **Portable & lightweight:** Stores the entire database in a single local file, which fits a small single-service CRUD API well.
-- **Real SQL & constraints:** Supports standard SQL queries (`SELECT`, `INSERT`, `UPDATE`, `DELETE`), primary keys, `NOT NULL`, `DEFAULT`, and `CHECK` constraints (`done IN (0, 1)`).
+- `database.py` reads `DATABASE_URL` from `.env` using `python-dotenv` and raises a `RuntimeError` if it is missing.
+- `.env` is gitignored (`.gitignore` also ignores `.env.*` while keeping `!.env.example`).
+- `docker-compose.yml` mounts the named volume `postgres_data` to `/var/lib/postgresql` so data survives container stop, restart, and recreation (`docker compose down` / `docker compose up -d`). Note: `docker compose down -v` would delete the volume.
 
-### Where the database file is stored
+### Architecture & Refactoring Note (Honest Summary)
 
-The database file is stored at `tasks.db` in the project root directory (next to `main.py`):
+This project evolved in three stages:
 
-```python
-DB_PATH = Path(__file__).resolve().parent / "tasks.db"
-```
+1. **In-memory list** in a single `main.py` (lost all changes on server restart).
+2. **SQLite (`tasks.db`)** with inline SQL directly inside `main.py`.
+3. **PostgreSQL in Docker** (current version), with the code separated into `database.py`, `schema.sql`, `repository.py`, `service.py`, and `main.py`.
 
-Because `*.db`, `*.db-shm`, and `*.db-wal` are listed in `.gitignore`, the database file is not tracked in Git. Anyone who clones the repository gets a fresh `tasks.db` created automatically when starting the API.
+To be honest about what changed during the PostgreSQL migration:
+- The previous committed version was **SQLite with inline SQL in `main.py`**, not a separate in-memory repository and service.
+- So this refactor both migrated the database from SQLite to PostgreSQL (`TaskRepository` using `psycopg`) **and** extracted `repository.py` and `service.py` out of `main.py`.
+- The **HTTP routes, methods, request bodies, status codes, and `{"error": ...}` error response shape in `main.py` remained unchanged**.
 
-### Schema
+### Schema (`schema.sql`)
 
 ```sql
 CREATE TABLE IF NOT EXISTS tasks (
-    id INTEGER PRIMARY KEY,
-    title TEXT NOT NULL,
-    done INTEGER NOT NULL DEFAULT 0
-        CHECK(done IN (0, 1))
-)
+    id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    title VARCHAR(255) NOT NULL,
+    done BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 ```
 
-### Database Viewer Screenshot
+## Persistence Verification (App + Container Restart)
 
-Opened `tasks.db` in **DB Browser for SQLite** (`v3.13.1`):
+Verified that data written through the API survives both **removing/recreating the Postgres container** and **starting a fresh FastAPI app instance** (without deleting the named volume `postgres_data`):
 
-![DB Browser for SQLite viewing tasks.db](assets/sqlite-viewer.png)
+1. Existing tasks in Postgres included a task created and updated after the initial seed (`id: 4`, `"Update endpoint test"`, `done: true`).
+2. Stopped and removed the container and network (keeping the named volume), then started a new container:
 
-### Example SQL Query Executed
+   ```powershell
+   docker compose down
+   docker compose up -d
+   docker exec task-postgres pg_isready -U taskuser -d taskdb
+   ```
 
-Query executed in DB Browser for SQLite:
+   Output after startup:
 
-```sql
-SELECT * FROM tasks
-```
+   ```text
+   /var/run/postgresql:5432 - accepting connections
+   ```
 
-Output (`4 rows returned in 30ms`):
+3. Loaded a fresh FastAPI app instance (which re-runs `repository.initialize()`) and requested `GET /tasks`:
 
-| id | title | done |
-| --- | --- | --- |
-| 1 | Learn FASTAPI | 0 |
-| 2 | Build CRUD API | 0 |
-| 3 | Learn Git | 1 |
-| 4 | new task after sqlite3 | 0 |
+   ```powershell
+   .venv\Scripts\python.exe -c "from fastapi.testclient import TestClient; from main import app; r = TestClient(app).get('/tasks'); print(r.status_code); import json; print(json.dumps(r.json(), indent=2))"
+   ```
+
+   Output (`200 OK` — task `id: 4` and its original timestamps survived the container recreation and app restart):
+
+   ```json
+   [
+     {
+       "id": 1,
+       "title": "Learn FASTAPI",
+       "done": false,
+       "created_at": "2027-01-02T06:27:59.385782+00:00",
+       "updated_at": "2027-01-02T06:27:59.385782+00:00"
+     },
+     {
+       "id": 2,
+       "title": "Build CRUD API",
+       "done": false,
+       "created_at": "2027-01-02T06:27:59.385782+00:00",
+       "updated_at": "2027-01-02T06:27:59.385782+00:00"
+     },
+     {
+       "id": 3,
+       "title": "Learn Git",
+       "done": true,
+       "created_at": "2027-01-02T06:27:59.385782+00:00",
+       "updated_at": "2027-01-02T06:27:59.385782+00:00"
+     },
+     {
+       "id": 4,
+       "title": "Update endpoint test",
+       "done": true,
+       "created_at": "2027-01-02T06:29:17.665017+00:00",
+       "updated_at": "2027-01-02T06:31:34.384949+00:00"
+     }
+   ]
+   ```
 
 ## Endpoints
 
@@ -81,10 +154,11 @@ Output (`4 rows returned in 30ms`):
 | `POST` | `/tasks` | `{"title": "Buy milk"}` | `201`, `400` | Create a new task (`done` defaults to `false`; rejects missing/blank `title`) |
 | `PUT` | `/tasks/{task_id}` | `{"title": "...", "done": true}` (either or both fields) | `200`, `400`, `404` | Update a task's title and/or completion status |
 | `DELETE` | `/tasks/{task_id}` | — | `204`, `404` | Delete a task by ID (returns empty body on success) |
+| `POST` | `/reset` | — | `204` | Truncate the table, reset IDs, and re-seed the 3 sample tasks |
 
 ## Sample `curl -i` Output
 
-Creating a task via `curl.exe` on Windows PowerShell 5.1:
+Creating a task via `curl.exe` on Windows PowerShell 5.1 (captured during an earlier stage before timestamps were added):
 
 ```powershell
 curl.exe -i -X POST http://127.0.0.1:8000/tasks -H "Content-Type:application/json" --% -d "{\"title\":\"Buy milk\"}"
@@ -108,9 +182,17 @@ content-type: application/json
 
 ![curl POST /tasks 201 Created](assets/curl-post-tasks-201.png)
 
-## Mortality Experiment (Before SQLite)
+## Earlier Stages (History)
 
-Previously, after creating two new tasks (`id: 4` and `id: 5`), restarting the server and calling `GET /tasks` returned only the original 3 seeded tasks—the newly created tasks disappeared. This happened because `tasks` was stored in a plain Python list in RAM, which is wiped when the server process stops and re-initialized from scratch on startup. This motivated migrating the CRUD endpoints to **SQLite** (`tasks.db`).
+### Mortality Experiment (Before SQLite/PostgreSQL)
+
+Previously, after creating two new tasks (`id: 4` and `id: 5`), restarting the server and calling `GET /tasks` returned only the original 3 seeded tasks—the newly created tasks disappeared. This happened because `tasks` was stored in a plain Python list in RAM, which is wiped when the server process stops and re-initialized from scratch on startup. This motivated migrating first to **SQLite** (`tasks.db`) and then to **PostgreSQL** in Docker.
+
+### SQLite Database Viewer Screenshot (Previous Stage)
+
+Screenshot taken during the earlier SQLite stage in **DB Browser for SQLite** (`v3.13.1`):
+
+![DB Browser for SQLite viewing tasks.db](assets/sqlite-viewer.png)
 
 ## Swagger UI Screenshots
 
